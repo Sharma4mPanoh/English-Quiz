@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>English Quiz</title>
+  <style>
+    :root{
+      --bg:#000;
+      --card:#fff;
+      --accent:#3b82f6;
+      --accent-2:#16a34a;
+      --text:#111;
+      --muted:#666;
+      --shadow:0 10px 24px rgba(0,0,0,.35);
+      --radius:16px;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;
+      font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial;
+      background:var(--bg);
+      color:#fff;
+    }
+    .container{
+      max-width:900px;margin:32px auto;padding:0 16px;
+    }
+    h1{
+      text-align:center;margin:0 0 16px;font-weight:800;letter-spacing:.2px
+    }
+
+    /* Reusable white cards (every note/option lives in a white box) */
+    .card{background:var(--card);color:var(--text);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px}
+    .stack{display:grid;gap:16px}
+
+    /* Control panel */
+    .controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+    .controls .group{display:flex;gap:8px;align-items:center}
+
+    button{border:0;padding:10px 14px;border-radius:12px;font-weight:700;cursor:pointer}
+    .btn{background:#222;color:#fff;border:2px solid #333}
+    .btn-primary{background:var(--accent);color:#fff}
+    .btn-danger{background:#ef4444;color:#fff}
+    .btn:disabled{opacity:.6;cursor:not-allowed}
+
+    .level{display:flex;gap:8px;flex-wrap:wrap}
+    .pill{border:2px solid #e5e7eb;border-radius:999px;padding:8px 12px;background:#fff;cursor:pointer}
+    .pill[aria-checked="true"]{border-color:var(--accent);box-shadow:0 0 0 3px rgba(59,130,246,.25)}
+
+    .meta{display:flex;gap:12px;flex-wrap:wrap}
+    .badge{display:inline-flex;align-items:center;gap:8px;background:#fff;border-radius:999px;padding:6px 10px;border:2px solid #eee}
+    .dot{width:10px;height:10px;border-radius:50%;background:var(--accent)}
+
+    /* Question + options */
+    .qbox h2{margin:0 0 8px}
+    .options{display:grid;gap:10px;margin-top:8px}
+    .option{
+      display:flex;align-items:center;gap:10px;border:2px solid #eee;border-radius:12px;padding:10px;background:#fff
+    }
+    .option input{width:18px;height:18px}
+    .option.correct{border-color:var(--accent-2)}
+    .option.incorrect{border-color:#ef4444}
+
+    .actions{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap}
+
+    .note{font-size:.95rem;color:#111}
+    .muted{color:var(--muted)}
+
+    footer{opacity:.8;text-align:center;margin:12px 0 0}
+    footer a{color:#cbd5e1}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>English Quiz</h1>
+    <div class="stack">
+      <!-- Instruction / note in a white box -->
+      <section class="card note" aria-live="polite">
+        <strong>How to play:</strong> Choose a level, press <em>Start</em>, and answer the questions. Each question has one correct answer. You can <em>Pause</em> any time (inputs are disabled), or <em>Stop</em> to reset. All controls, notes, and options are shown in white boxes as requested.
+      </section>
+
+      <!-- Control Panel (white box) -->
+      <section class="card" aria-label="Controls">
+        <div class="controls">
+          <div class="group level" role="radiogroup" aria-label="Difficulty level">
+            <span class="pill" tabindex="0" role="radio" aria-checked="true" data-level="beginner">Beginner</span>
+            <span class="pill" tabindex="0" role="radio" aria-checked="false" data-level="intermediate">Intermediate</span>
+            <span class="pill" tabindex="0" role="radio" aria-checked="false" data-level="expert">Expert</span>
+          </div>
+          <div class="group">
+            <button class="btn btn-primary" id="startBtn">Start</button>
+            <button class="btn" id="pauseBtn" disabled>Pause</button>
+            <button class="btn btn-danger" id="stopBtn" disabled>Stop</button>
+          </div>
+          <div class="group meta">
+            <span class="badge" id="scoreBadge" title="Score">
+              <span class="dot"></span><strong>Score:</strong> <span id="scoreVal">0</span>
+            </span>
+            <span class="badge" title="Question progress">
+              <span class="dot" style="background:#a855f7"></span><strong>Q:</strong> <span id="qPos">0</span>/<span id="qTotal">0</span>
+            </span>
+            <span class="badge" id="stateBadge" title="Game state">
+              <span class="dot" id="stateDot" style="background:#9ca3af"></span><strong>State:</strong> <span id="stateText" class="muted">Idle</span>
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Question area (white box) -->
+      <section class="card qbox" id="qCard" aria-live="polite">
+        <h2 id="qText" class="muted">Choose a level and press Start to begin.</h2>
+        <div id="options" class="options" aria-label="Answer choices"></div>
+        <div class="actions">
+          <button class="btn" id="submitBtn" disabled>Submit</button>
+          <button class="btn" id="nextBtn" disabled>Next</button>
+        </div>
+      </section>
+
+      <!-- Feedback / tips (white box) -->
+      <section class="card note" id="feedback" hidden></section>
+
+      <footer class="muted">Built as a single-file HTML app. Copy this file and open in a browser. <a href="#" onclick="alert('Tip: You can host on GitHub Pages by pushing this file to a repository and enabling Pages.');return false;">Hosting tip</a></footer>
+    </div>
+  </div>
+
+  <script>
+    // --- Question Bank -------------------------------------------------------
+    const QUESTIONS = {
+      beginner: [
+        { q: "Choose the correct spelling:", choices: ["Definately", "Definitely", "Definetely", "Definitley"], answer: 1 },
+        { q: "Select the correct article: She bought ___ umbrella.", choices: ["a", "an", "the", "no article"], answer: 1 },
+        { q: "Pick the correct synonym for 'happy':", choices: ["elated", "morose", "irate", "weary"], answer: 0 },
+        { q: "Which sentence is punctuated correctly?", choices: [
+          "Its a bright, sunny day!",
+          "It's a bright sunny day!",
+          "It's a bright, sunny day!",
+          "Its' a bright sunny day!"
+        ], answer: 2 },
+        { q: "Fill in the blank: He ___ to school every day.", choices: ["go", "goes", "going", "gone"], answer: 1 },
+      ],
+      intermediate: [
+        { q: "Identify the correct tense: By noon, she ___ her homework.", choices: ["will finish", "has finished", "will have finished", "had finish"], answer: 2 },
+        { q: "Choose the best word: His explanation was so ___ that everyone understood.", choices: ["lucid", "lurid", "ludic", "lewd"], answer: 0 },
+        { q: "Spot the error: 'Neither the students nor the teacher know the answer.'", choices: [
+          "Subject-verb agreement (know → knows)",
+          "Pronoun case error",
+          "Tense inconsistency",
+          "Parallelism issue"
+        ], answer: 0 },
+        { q: "Which is the correct conditional?:", choices: [
+          "If I would have known, I would have called.",
+          "If I had known, I would have called.",
+          "If I have known, I would call.",
+          "If I know, I would have called."
+        ], answer: 1 },
+        { q: "Choose the appropriate preposition: She is proficient ___ French.", choices: ["at", "in", "on", "with"], answer: 1 },
+      ],
+      expert: [
+        { q: "Select the correctly punctuated sentence:", choices: [
+          "The committee, which meets monthly approved the budget.",
+          "The committee which meets monthly, approved the budget.",
+          "The committee, which meets monthly, approved the budget.",
+          "The committee which meets monthly approved, the budget."
+        ], answer: 2 },
+        { q: "Pick the best word: Her remarks were a ___ indictment of the policy.", choices: ["scathing", "scalding", "scarring", "scampering"], answer: 0 },
+        { q: "Identify the figure of speech: 'The silence was deafening.'", choices: ["Metaphor", "Oxymoron", "Hyperbole", "Personification"], answer: 2 },
+        { q: "Choose the correct usage:", choices: [
+          "He gave the books to her and I.",
+          "He gave the books to she and me.",
+          "He gave the books to her and me.",
+          "He gave the books to I and she."
+        ], answer: 2 },
+        { q: "Select the best revision: 'Being late, the train had left.'", choices: [
+          "Because I was late, the train had left.",
+          "Being late, I found that the train had left.",
+          "The train had left, being late.",
+          "Since late, the train left."
+        ], answer: 1 },
+      ]
+    };
+
+    // --- State --------------------------------------------------------------
+    const state = {
+      level: 'beginner',
+      order: [],
+      idx: 0,
+      score: 0,
+      running: false,
+      paused: false,
+      answered: false,
+      selection: null,
+    };
+
+    // --- Elements -----------------------------------------------------------
+    const qText = document.getElementById('qText');
+    const optionsEl = document.getElementById('options');
+    const submitBtn = document.getElementById('submitBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const startBtn = document.getElementById('startBtn');
+    const pauseBtn = document.getElementById('pauseBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const scoreVal = document.getElementById('scoreVal');
+    const qPos = document.getElementById('qPos');
+    const qTotal = document.getElementById('qTotal');
+    const feedback = document.getElementById('feedback');
+    const stateText = document.getElementById('stateText');
+    const stateDot = document.getElementById('stateDot');
+
+    // Level selection (white pills)
+    document.querySelectorAll('.pill').forEach(pill => {
+      pill.addEventListener('click', () => setLevel(pill.dataset.level));
+      pill.addEventListener('keydown', (e) => {
+        if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); setLevel(pill.dataset.level); }
+      })
+    });
+
+    function setLevel(level){
+      if(state.running){ return; } // lock during a game
+      state.level = level;
+      document.querySelectorAll('.pill').forEach(p => p.setAttribute('aria-checked', String(p.dataset.level === level)));
+      const total = QUESTIONS[level].length;
+      qTotal.textContent = total;
+      qPos.textContent = 0;
+      scoreVal.textContent = 0;
+      qText.textContent = `Level set to ${cap(level)}. Press Start to begin.`;
+      optionsEl.innerHTML = '';
+      feedback.hidden = true;
+      updateState('Idle', '#9ca3af');
+    }
+
+    // Initialize totals for default level
+    setLevel(state.level);
+
+    // --- Controls -----------------------------------------------------------
+    startBtn.addEventListener('click', startGame);
+    pauseBtn.addEventListener('click', togglePause);
+    stopBtn.addEventListener('click', stopGame);
+    submitBtn.addEventListener('click', submitAnswer);
+    nextBtn.addEventListener('click', nextQuestion);
+
+    function startGame(){
+      // Reset state
+      const total = QUESTIONS[state.level].length;
+      state.order = shuffle([...Array(total).keys()]);
+      state.idx = 0;
+      state.score = 0;
+      state.running = true;
+      state.paused = false;
+      state.answered = false;
+      state.selection = null;
+
+      // Lock level while running
+      document.querySelectorAll('.pill').forEach(p => p.setAttribute('tabindex', '-1'));
+
+      startBtn.disabled = true;
+      pauseBtn.disabled = false;
+      stopBtn.disabled = false;
+      submitBtn.disabled = true;
+      nextBtn.disabled = true;
+      scoreVal.textContent = 0;
+      qPos.textContent = 1;
+      qTotal.textContent = total;
+      updateState('Running', '#22c55e');
+      feedback.hidden = true;
+      renderQuestion();
+      optionsEl.focus();
+    }
+
+    function togglePause(){
+      if(!state.running) return;
+      state.paused = !state.paused;
+      pauseBtn.textContent = state.paused ? 'Resume' : 'Pause';
+      // Disable/enable inputs
+      [...optionsEl.querySelectorAll('input'), submitBtn, nextBtn].forEach(el => el.disabled = state.paused || (!state.answered && el===nextBtn));
+      updateState(state.paused ? 'Paused' : 'Running', state.paused ? '#f59e0b' : '#22c55e');
+    }
+
+    function stopGame(){
+      state.running = false; state.paused = false; state.answered = false; state.selection = null;
+      startBtn.disabled = false; pauseBtn.disabled = true; stopBtn.disabled = true;
+      pauseBtn.textContent = 'Pause';
+      submitBtn.disabled = true; nextBtn.disabled = true;
+      qText.textContent = 'Choose a level and press Start to begin.';
+      optionsEl.innerHTML = '';
+      feedback.hidden = true;
+      updateState('Idle', '#9ca3af');
+      // Unlock level
+      document.querySelectorAll('.pill').forEach(p => p.setAttribute('tabindex', '0'));
+      qPos.textContent = 0; scoreVal.textContent = 0; qTotal.textContent = QUESTIONS[state.level].length;
+    }
+
+    function renderQuestion(){
+      const list = QUESTIONS[state.level];
+      const qIdx = state.order[state.idx];
+      const item = list[qIdx];
+      qText.textContent = item.q;
+      optionsEl.innerHTML = '';
+      state.selection = null;
+      state.answered = false;
+      submitBtn.disabled = true;
+      nextBtn.disabled = true;
+
+      item.choices.forEach((label,i)=>{
+        const row = document.createElement('label');
+        row.className = 'option';
+        row.innerHTML = `<input type="radio" name="opt" value="${i}" /> <span>${escapeHtml(label)}</span>`;
+        const input = row.querySelector('input');
+        input.addEventListener('change',()=>{
+          state.selection = Number(input.value);
+          submitBtn.disabled = false;
+        });
+        optionsEl.appendChild(row);
+      });
+    }
+
+    function submitAnswer(){
+      if(state.selection === null || state.answered) return;
+      const list = QUESTIONS[state.level];
+      const qIdx = state.order[state.idx];
+      const item = list[qIdx];
+      const isCorrect = state.selection === item.answer;
+      state.answered = true;
+      if(isCorrect){ state.score++; scoreVal.textContent = state.score; }
+
+      // Visual feedback on options (white boxes get colored borders)
+      [...optionsEl.children].forEach((row,i)=>{
+        row.classList.remove('correct','incorrect');
+        if(i === item.answer) row.classList.add('correct');
+        if(i === state.selection && !isCorrect) row.classList.add('incorrect');
+      });
+
+      showFeedback(isCorrect ? 'Correct! ✅' : `Incorrect. ✅ Correct answer: ${item.choices[item.answer]}`);
+
+      submitBtn.disabled = true;
+      nextBtn.disabled = false;
+      // Disable option inputs after submission
+      [...optionsEl.querySelectorAll('input')].forEach(i=>i.disabled = true);
+    }
+
+    function nextQuestion(){
+      if(!state.answered) return;
+      state.idx++;
+      if(state.idx >= state.order.length){
+        endGame();
+        return;
+      }
+      qPos.textContent = state.idx + 1;
+      feedback.hidden = true;
+      renderQuestion();
+    }
+
+    function endGame(){
+      updateState('Finished', '#6366f1');
+      startBtn.disabled = false;
+      pauseBtn.disabled = true; pauseBtn.textContent = 'Pause';
+      stopBtn.disabled = false;
+      submitBtn.disabled = true; nextBtn.disabled = true;
+      qText.textContent = 'Quiz complete!';
+      optionsEl.innerHTML = '';
+      showFeedback(`You scored <strong>${state.score}</strong> / <strong>${state.order.length}</strong>. Press Start to play again, or Stop to reset.`);
+      // Unlock level after run
+      document.querySelectorAll('.pill').forEach(p => p.setAttribute('tabindex', '0'));
+      state.running = false;
+    }
+
+    // --- Utilities ----------------------------------------------------------
+    function shuffle(arr){
+      for(let i=arr.length-1;i>0;i--){
+        const j = Math.floor(Math.random()*(i+1));
+        [arr[i],arr[j]] = [arr[j],arr[i]];
+      }
+      return arr;
+    }
+    function cap(s){return s[0].toUpperCase()+s.slice(1)}
+    function updateState(label,color){ stateText.textContent = label; stateDot.style.background = color; }
+    function showFeedback(html){ feedback.hidden = false; feedback.innerHTML = html; }
+    function escapeHtml(str){ return str.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[m])); }
+
+    // Keyboard: 1–4 to choose, Enter to submit, N to next, P to pause, S to start, X to stop
+    window.addEventListener('keydown', (e)=>{
+      if(e.target.closest('input,button,textarea')) return; // ignore when typing on controls
+      const key = e.key.toLowerCase();
+      if(key === 's'){ if(!state.running) startGame(); }
+      if(key === 'p'){ if(!pauseBtn.disabled) togglePause(); }
+      if(key === 'x'){ if(!stopBtn.disabled) stopGame(); }
+      if(['1','2','3','4'].includes(key)){
+        if(!state.running || state.paused) return;
+        const idx = Number(key) - 1;
+        const input = optionsEl.querySelectorAll('input')[idx];
+        if(input && !input.disabled){ input.checked = true; input.dispatchEvent(new Event('change')); }
+      }
+      if(key === 'enter'){
+        if(!submitBtn.disabled) submitAnswer();
+        else if(!nextBtn.disabled) nextQuestion();
+      }
+      if(key === 'n'){ if(!nextBtn.disabled) nextQuestion(); }
+    });
+  </script>
+</body>
+</html>
